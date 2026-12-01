@@ -1,7 +1,9 @@
 ///|
 /// Pure MoonBit CBOR implementation (Optimized)
 /// Based on RFC 8949
-pub suberror CborError String
+pub suberror CborError {
+  CborError(String)
+}
 
 // CBOR Major types (3-bit)
 // 0: unsigned integer
@@ -15,6 +17,7 @@ pub suberror CborError String
 
 ///|
 /// CBOR value representation supporting nested structures
+#derive(Show, Eq, Debug)
 pub enum CborValue {
   VUInt(UInt64)
   VInt(Int64)
@@ -27,7 +30,7 @@ pub enum CborValue {
   VNull
   VUndefined
   VDouble(Double)
-} derive(Show, Eq)
+}
 
 // Helper functions to construct CborValue (for blackbox tests)
 
@@ -115,7 +118,7 @@ pub fn encode_int(value : Int64) -> Bytes {
 
 ///|
 /// Internal: encode uint with known size using Bytes::makei
-fn encode_uint_internal(major : Int, value : UInt64) -> Bytes {
+fn encode_uint_internal(major : Int32, value : UInt64) -> Bytes {
   let major_shifted = (major << 5).to_byte()
   if value < 24UL {
     let b0 = major_shifted | value.to_byte()
@@ -291,10 +294,10 @@ pub fn encode_string(value : String) -> Bytes {
 /// Write CBOR header to FixedArray, returns new position
 fn write_header(
   buf : FixedArray[Byte],
-  pos : Int,
-  major : Int,
+  pos : Int32,
+  major : Int32,
   value : UInt64,
-) -> Int {
+) -> Int32 {
   let major_shifted = (major << 5).to_byte()
   if value < 24UL {
     buf[pos] = major_shifted | value.to_byte()
@@ -335,8 +338,12 @@ pub fn decode_string(input : Bytes) -> String raise CborError {
 
 ///|
 /// Optimized UTF-8 decoding - processes 4 ASCII bytes at once when possible
-fn utf8_to_string_optimized(bytes : Bytes, start : Int, len : Int) -> String {
-  let buf = StringBuilder::new(size_hint=len)
+fn utf8_to_string_optimized(
+  bytes : Bytes,
+  start : Int32,
+  len : Int32,
+) -> String {
+  let buf = StringBuilder(capacity=len)
   let end = start + len
   let mut i = start
   // Main loop
@@ -454,8 +461,8 @@ pub fn encode_null() -> Bytes {
 /// Decode CBOR head, returns (major_type, value, bytes_consumed)
 fn decode_head(
   input : Bytes,
-  offset : Int,
-) -> (Int, UInt64, Int) raise CborError {
+  offset : Int32,
+) -> (Int32, UInt64, Int32) raise CborError {
   if offset >= input.length() {
     raise CborError("Unexpected end of input")
   }
@@ -573,18 +580,20 @@ pub fn decode(input : Bytes) -> CborValue raise CborError {
 
 ///|
 /// Internal: decode CBOR value at given offset, returns (value, bytes_consumed)
-fn decode_value(input : Bytes, offset : Int) -> (CborValue, Int) raise CborError {
+fn decode_value(
+  input : Bytes,
+  offset : Int32,
+) -> (CborValue, Int32) raise CborError {
   let (major, value, new_offset) = decode_head(input, offset)
   match major {
     // Major type 0: unsigned integer
-    0 => {
+    0 =>
       // If the value fits in Int64 range, return as VInt for convenience
       if value <= 0x7FFFFFFFFFFFFFFFUL {
         (VInt(value.reinterpret_as_int64()), new_offset)
       } else {
         (VUInt(value), new_offset)
       }
-    }
     // Major type 1: negative integer
     1 => (VInt(-1L - value.reinterpret_as_int64()), new_offset)
     // Major type 2: byte string
